@@ -4,7 +4,9 @@
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 
@@ -32,6 +34,30 @@ int main() {
     }
 
     printf("Connected to %s:%d\n", SERVER_IP, PORT);
+
+    const char *message = "Hello from the client";
+    if (send(socket_fd, message, strlen(message), 0) == -1) {
+        perror("send");
+        close(socket_fd);
+        return EXIT_FAILURE;
+    }
+
+    printf("Sent: %s\n", message);
+
+    char buffer[BUFFER_SIZE];
+    ssize_t n = recv(socket_fd, buffer, sizeof(buffer) -1, 0);
+    if (n == -1) {
+        perror("receive");
+        close(socket_fd);
+        return EXIT_FAILURE;
+    }
+
+    if (n == 0) {
+        printf("Server closed the connection\n");
+    } else {
+        printf("Received %zd bytes: %s\n", n, buffer);
+    }
+
     close(socket_fd);
     return 0;
 }

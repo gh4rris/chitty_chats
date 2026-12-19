@@ -2,6 +2,8 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/types.h>
+#include <string.h>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -46,12 +48,35 @@ int main() {
     int client_fd = accept(socket_fd, (struct sockaddr *)&client_addr, &client_len);
     if (client_fd == -1) {
         perror("accept");
+        close(socket_fd);
         return EXIT_FAILURE;
     }
 
     char ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
     printf("Client connected from %s:%d\n", ip, ntohs(client_addr.sin_port));
+
+    char buffer[BUFFER_SIZE];
+
+    ssize_t n = recv(client_fd, buffer, sizeof(buffer) - 1, 0);
+    if (n == -1) {
+        perror("receive");
+        close(client_fd);
+        close(socket_fd);
+        return EXIT_FAILURE;
+    }
+
+    if (n == 0) {
+        printf("Client closed the connection without sending anything\n");
+    } else {
+        buffer[n] = '\0';
+        printf("Received %zd bytes: %s\n", n, buffer);
+
+        const char *reply = "Hello from the server";
+        if (send(client_fd, reply, strlen(reply), 0) == -1) {
+            perror("send");
+        }
+    }
 
     close(client_fd);
     close(socket_fd);
