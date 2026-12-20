@@ -1,4 +1,4 @@
-#include "config.h"
+#include "net.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -34,28 +34,27 @@ int main() {
     }
 
     printf("Connected to %s:%d\n", SERVER_IP, PORT);
+    printf("Send a message:\n");
 
-    const char *message = "Hello from the client";
-    if (send(socket_fd, message, strlen(message), 0) == -1) {
-        perror("send");
-        close(socket_fd);
-        return EXIT_FAILURE;
-    }
-
-    printf("Sent: %s\n", message);
-
+    char line[BUFFER_SIZE];
     char buffer[BUFFER_SIZE];
-    ssize_t n = recv(socket_fd, buffer, sizeof(buffer) -1, 0);
-    if (n == -1) {
-        perror("receive");
-        close(socket_fd);
-        return EXIT_FAILURE;
-    }
 
-    if (n == 0) {
-        printf("Server closed the connection\n");
-    } else {
-        printf("Received %zd bytes: %s\n", n, buffer);
+    while (fgets(line, sizeof(line), stdin) != nullptr) {
+        if (send_all(socket_fd, line, strlen(line)) == -1) {
+            perror("send");
+            break;
+        }
+        ssize_t n = recv(socket_fd, buffer, sizeof(buffer), 0);
+        if (n == -1) {
+            perror("receive");
+            break;
+        }
+        if (n == 0) {
+            printf("Server closed the connection\n");
+            break;
+        }
+
+        printf("Echo: %.*s", (int)n, buffer);
     }
 
     close(socket_fd);

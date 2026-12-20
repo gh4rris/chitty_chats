@@ -1,5 +1,6 @@
-#include "config.h"
+#include "net.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/types.h>
@@ -10,18 +11,39 @@
 #include <arpa/inet.h>
 
 
-int main() {
+void handle_client(int client_fd) {
+    char buffer[BUFFER_SIZE];
+
+    for (;;) {
+        ssize_t n = recv(client_fd, buffer, sizeof(buffer), 0);
+        if (n == -1) {
+            perror("receive");
+            break;
+        }
+        if (n == 0) {
+            printf("Client disconnected\n");
+            break;
+        }
+        printf("Received %zd bytes: %.*s", n, (int)n, buffer);
+
+        if (send_all(client_fd, buffer, (size_t)n) == -1) {
+            perror("send");
+            break;
+        }
+    }
+}
+
+int open_listener(int *opt, size_t opt_size) {
     int socket_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (socket_fd == -1) {
         perror("socket");
-        return EXIT_FAILURE;
+        exit(EXIT_FAILURE);
     }
 
-    int opt = 1;
-    if (setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) == -1) {
+    if (setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, opt, opt_size) == -1) {
         perror("setsocketopt");
         close(socket_fd);
-        return EXIT_FAILURE;
+        exit(EXIT_FAILURE);
     }
 
     struct sockaddr_in addr = {
@@ -32,15 +54,21 @@ int main() {
     if (bind(socket_fd, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
         perror("bind");
         close(socket_fd);
-        return EXIT_FAILURE;
+        exit(EXIT_FAILURE);
     }
 
     if (listen(socket_fd, BACKLOG) == -1) {
         perror("listen");
         close(socket_fd);
-        return EXIT_FAILURE;
+        exit(EXIT_FAILURE);
     }
     printf("Listening on port %d...\n", PORT);
+    return socket_fd;
+}
+
+int main() {
+    int opt = 1;
+    int socket_fd = open_listener(&opt, sizeof(opt));
 
     struct sockaddr_in client_addr;
     socklen_t client_len = sizeof(client_addr);
@@ -56,29 +84,9 @@ int main() {
     inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
     printf("Client connected from %s:%d\n", ip, ntohs(client_addr.sin_port));
 
-    char buffer[BUFFER_SIZE];
-
-    ssize_t n = recv(client_fd, buffer, sizeof(buffer) - 1, 0);
-    if (n == -1) {
-        perror("receive");
-        close(client_fd);
-        close(socket_fd);
-        return EXIT_FAILURE;
-    }
-
-    if (n == 0) {
-        printf("Client closed the connection without sending anything\n");
-    } else {
-        buffer[n] = '\0';
-        printf("Received %zd bytes: %s\n", n, buffer);
-
-        const char *reply = "Hello from the server";
-        if (send(client_fd, reply, strlen(reply), 0) == -1) {
-            perror("send");
-        }
-    }
+    handle_client(client_fd);
 
     close(client_fd);
     close(socket_fd);
-    return 0;
+    return EXIT_SUCCESS;
 }
