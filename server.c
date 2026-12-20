@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <signal.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
@@ -24,7 +25,7 @@ void handle_client(int client_fd) {
             printf("Client disconnected\n");
             break;
         }
-        printf("Received %zd bytes: %.*s", n, (int)n, buffer);
+        printf("[%d] Received %zd bytes: %.*s", (int)getpid(), n, (int)n, buffer);
 
         if (send_all(client_fd, buffer, (size_t)n) == -1) {
             perror("send");
@@ -70,23 +71,36 @@ int main() {
     int opt = 1;
     int socket_fd = open_listener(&opt, sizeof(opt));
 
-    struct sockaddr_in client_addr;
-    socklen_t client_len = sizeof(client_addr);
+    signal(SIGCHLD, SIG_IGN);
+    for (;;) {
+        struct sockaddr_in client_addr;
+        socklen_t client_len = sizeof(client_addr);
 
-    int client_fd = accept(socket_fd, (struct sockaddr *)&client_addr, &client_len);
-    if (client_fd == -1) {
-        perror("accept");
-        close(socket_fd);
-        return EXIT_FAILURE;
+        int client_fd = accept(socket_fd, (struct sockaddr *)&client_addr, &client_len);
+        if (client_fd == -1) {
+            perror("accept");
+            continue;
+        }
+
+        char ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
+        printf("Client connected from %s:%d\n", ip, ntohs(client_addr.sin_port));
+
+        pid_t pid = fork();
+        if (pid == -1) {
+            perror("fork");
+            close(client_fd);
+            continue;
+        }
+
+        if (pid == 0) {
+            close(socket_fd);
+            handle_client(client_fd);
+            close(client_fd);
+            exit(EXIT_SUCCESS);
+        }
+
+        close(client_fd);
     }
 
-    char ip[INET_ADDRSTRLEN];
-    inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
-    printf("Client connected from %s:%d\n", ip, ntohs(client_addr.sin_port));
-
-    handle_client(client_fd);
-
-    close(client_fd);
-    close(socket_fd);
-    return EXIT_SUCCESS;
 }
